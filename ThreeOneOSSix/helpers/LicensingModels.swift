@@ -9,8 +9,11 @@ struct LicenseClientConfiguration {
     static func load(bundle: Bundle = .main) throws -> LicenseClientConfiguration {
         _ = bundle
         let material = try RuntimeMaterial.reveal()
+        guard let serverBaseURL = URL(string: "https://api.shafay.site") else {
+            throw LicenseClientError.unconfigured("Unavailable.")
+        }
         return LicenseClientConfiguration(
-            serverBaseURL: material.url,
+            serverBaseURL: serverBaseURL,
             manifestPublicKey: material.key,
             responsePublicKey: material.response,
             tlsPins: material.pins
