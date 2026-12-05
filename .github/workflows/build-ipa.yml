@@ -51,10 +51,26 @@ jobs:
 
       - name: Build unsigned archive
         run: |
-          set -e
+          set -euo pipefail
           PROJECT="${{ steps.project.outputs.project }}"
 
-          xcodebuild archive             -project "$PROJECT"             -scheme "ThreeOneOSSix"             -configuration Release             -archivePath "$RUNNER_TEMP/Robo-iOS.xcarchive"             CODE_SIGNING_ALLOWED=NO             CODE_SIGNING_REQUIRED=NO             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"             DEVELOPMENT_TEAM=""             | tee "$RUNNER_TEMP/xcodebuild.log"
+          # No shared ThreeOneOSSix scheme exists in this project. Archive its native target directly.
+          xcodebuild archive -project "$PROJECT" -target "3106" -configuration Release -sdk iphoneos -archivePath "$RUNNER_TEMP/Robo-iOS.xcarchive" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION="$BUILD_NUMBER" DEVELOPMENT_TEAM="" | tee "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Verify archive
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/Robo-iOS.xcarchive"
+          if [ ! -d "$ARCHIVE" ]; then
+            echo "Archive was not created."
+            exit 1
+          fi
+          APP=$(find "$ARCHIVE/Products/Applications" -maxdepth 1 -name "*.app" -print -quit)
+          if [ -z "$APP" ]; then
+            echo "Archive completed but no .app was found."
+            exit 1
+          fi
+          echo "Archived app: $APP"
 
       - name: Create IPA
         run: |
