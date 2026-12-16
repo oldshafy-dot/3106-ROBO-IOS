@@ -10,16 +10,11 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Build signed IPA
-        env:
-          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
-          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
-          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+      - name: Build unsigned IPA
         run: bash scripts/build-ipa.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Robo-iOS-signed-build-${{ github.run_number }}
+          name: Robo-iOS-unsigned-build-${{ github.run_number }}
           path: |
             Robo-iOS-build-${{ github.run_number }}.ipa
             Robo-iOS-build-${{ github.run_number }}.ipa.sha256
