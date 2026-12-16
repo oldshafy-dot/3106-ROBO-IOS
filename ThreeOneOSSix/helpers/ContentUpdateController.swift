@@ -155,9 +155,11 @@ final class ContentUpdateController: ObservableObject {
             lastCheckAt = nil
             switch error {
             case .manifestInvalid:
+                // A server/API manifest mismatch is a recoverable content error.
+                // Do not terminate the app here; RuntimeGuard termination is reserved
+                // for actual runtime/import tamper detection.
                 integrityCompromised = true
                 errorMessage = error.localizedDescription
-                RuntimeGuard.rejectTamper()
             default:
                 errorMessage = error.localizedDescription
             }
