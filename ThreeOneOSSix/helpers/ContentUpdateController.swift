@@ -318,7 +318,7 @@ final class ContentUpdateController: ObservableObject {
     }
 
     private func validate(_ manifest: ContentReleaseManifest) throws {
-        guard manifest.product == "vita-mod-vip",
+        guard manifest.product == "ROBO",
               !manifest.releaseID.isEmpty,
               manifest.releaseID.utf8.count <= 128,
               !manifest.releaseID.unicodeScalars.contains(
