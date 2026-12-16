@@ -11,8 +11,12 @@ permissions:
 
 jobs:
   build-ipa:
-    name: Build IPA #${{ github.run_number }}
+    name: Build signed IPA #${{ github.run_number }}
     runs-on: macos-15
+
+    env:
+      BUNDLE_ID: com.qingtang.3106
+      TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
 
     steps:
       - name: Checkout
@@ -23,98 +27,195 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      - name: Validate signing secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in IOS_CERTIFICATE_BASE64 IOS_CERTIFICATE_PASSWORD IOS_PROVISIONING_PROFILE_BASE64 IOS_TEAM_ID; do
+            if [ -z "${!name:-}" ] && [ -z "${{ secrets.${name} }}" ]; then
+              echo "::error::Missing required GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+
       - name: Set build number
         run: |
           echo "BUILD_NUMBER=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
-          echo "Build number: ${GITHUB_RUN_NUMBER}"
 
       - name: Find Xcode project
         id: project
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
           PROJECT=$(find . -maxdepth 4 -name "*.xcodeproj" -print -quit)
           if [ -z "$PROJECT" ]; then
             echo "No .xcodeproj found."
             exit 1
           fi
           echo "project=$PROJECT" >> "$GITHUB_OUTPUT"
-          echo "Using project: $PROJECT"
+
+      - name: Install signing certificate
+        shell: bash
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/robo-signing.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/ios-signing.p12"
+
+          printf '%s' "$CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
+
+          security create-keychain -p "runner" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "runner" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -k "$KEYCHAIN_PATH" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security default-keychain -s "$KEYCHAIN_PATH"
+
+      - name: Install provisioning profile
+        id: profile
+        shell: bash
+        env:
+          PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          PROFILE_RAW="$RUNNER_TEMP/robo.mobileprovision"
+          printf '%s' "$PROFILE_BASE64" | base64 --decode > "$PROFILE_RAW"
+
+          PROFILE_PLIST="$RUNNER_TEMP/profile.plist"
+          security cms -D -i "$PROFILE_RAW" > "$PROFILE_PLIST"
+
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$PROFILE_PLIST")
+          PROFILE_APP_ID=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$PROFILE_PLIST")
+          PROFILE_TEAM=$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$PROFILE_PLIST")
+
+          if [ "$PROFILE_TEAM" != "$IOS_TEAM_ID" ]; then
+            echo "::error::Provisioning profile TeamIdentifier does not match IOS_TEAM_ID."
+            exit 1
+          fi
+          if [ "$PROFILE_APP_ID" != "$IOS_TEAM_ID.$BUNDLE_ID" ]; then
+            echo "::error::Provisioning profile application identifier does not match $IOS_TEAM_ID.$BUNDLE_ID."
+            exit 1
+          fi
+
+          PROFILE_ENTITLEMENTS="$RUNNER_TEMP/profile-entitlements.plist"
+          /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "$PROFILE_PLIST" > "$PROFILE_ENTITLEMENTS"
+
+          if ! /usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups' "$PROFILE_ENTITLEMENTS" | grep -Fq 'group.com.qingtang.3106'; then
+            echo "::error::Provisioning profile does not contain required App Group group.com.qingtang.3106."
+            exit 1
+          fi
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$PROFILE_RAW" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+          echo "PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
 
       - name: Update build number
+        shell: bash
         run: |
-          set -e
+          set -euo pipefail
           PROJECT="${{ steps.project.outputs.project }}"
-          xcodebuild -project "$PROJECT" -alltargets             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"             MARKETING_VERSION="1.0"             -showBuildSettings >/dev/null || true
-
           find "$PROJECT" -name project.pbxproj -type f -exec             sed -i '' "s/CURRENT_PROJECT_VERSION = [^;]*;/CURRENT_PROJECT_VERSION = $BUILD_NUMBER;/g" {} \;
 
-      - name: Build unsigned archive
+      - name: Archive signed app
+        shell: bash
         run: |
           set -euo pipefail
           PROJECT="${{ steps.project.outputs.project }}"
-
-          # Xcode archive requires a scheme. Create a temporary shared scheme for the existing 3106 target.
           SCHEME_DIR="$PROJECT/xcshareddata/xcschemes"
           mkdir -p "$SCHEME_DIR"
+
           cat > "$SCHEME_DIR/3106.xcscheme" <<'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <Scheme LastUpgradeVersion="2630" version="1.7">
-            <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
-              <BuildActionEntries>
-                <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
-                  <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="3105A500" BuildableName="3106.app" BlueprintName="3106" ReferencedContainer="container:ThreeOneOSSix.xcodeproj"/>
-                </BuildActionEntry>
-              </BuildActionEntries>
-            </BuildAction>
-            <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"/>
-            <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"/>
-            <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"/>
-            <AnalyzeAction buildConfiguration="Debug"/>
-            <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
-          </Scheme>
-          EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="2630" version="1.7">
+  <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="3105A500" BuildableName="3106.app" BlueprintName="3106" ReferencedContainer="container:ThreeOneOSSix.xcodeproj"/>
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"/>
+  <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"/>
+  <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"/>
+  <AnalyzeAction buildConfiguration="Debug"/>
+  <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>
+EOF
 
-          xcodebuild archive -project "$PROJECT" -scheme "3106" -configuration Release -sdk iphoneos -archivePath "$RUNNER_TEMP/Robo-iOS.xcarchive" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION="$BUILD_NUMBER" DEVELOPMENT_TEAM="" | tee "$RUNNER_TEMP/xcodebuild.log"
+          xcodebuild archive             -project "$PROJECT"             -scheme "3106"             -configuration Release             -sdk iphoneos             -archivePath "$RUNNER_TEMP/Robo-iOS.xcarchive"             CODE_SIGN_STYLE=Manual             CODE_SIGN_IDENTITY="Apple Distribution"             DEVELOPMENT_TEAM="$IOS_TEAM_ID"             PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID"             PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID"             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"             | tee "$RUNNER_TEMP/xcodebuild.log"
 
-      - name: Verify archive
+      - name: Verify signed archive
+        shell: bash
         run: |
           set -euo pipefail
           ARCHIVE="$RUNNER_TEMP/Robo-iOS.xcarchive"
-          if [ ! -d "$ARCHIVE" ]; then
-            echo "Archive was not created."
-            exit 1
-          fi
           APP=$(find "$ARCHIVE/Products/Applications" -maxdepth 1 -name "*.app" -print -quit)
           if [ -z "$APP" ]; then
-            echo "Archive completed but no .app was found."
+            echo "::error::No .app found in archive."
             exit 1
           fi
-          echo "Archived app: $APP"
 
-      - name: Create IPA
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dvvv "$APP" 2>&1 | tee "$RUNNER_TEMP/codesign.txt"
+
+          SIGNED=$(codesign -dvvv "$APP" 2>&1 | awk -F= '/^Authority=Apple Distribution/ {found=1} END {print found+0}')
+          if [ "$SIGNED" != "1" ]; then
+            echo "::error::Archive is not signed by an Apple Distribution identity."
+            exit 1
+          fi
+
+          codesign -d --entitlements :- "$APP" > "$RUNNER_TEMP/app-entitlements.plist" 2>/dev/null
+          if ! /usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$RUNNER_TEMP/app-entitlements.plist" | grep -Fq 'group.com.qingtang.3106'; then
+            echo "::error::Signed app is missing the required App Group entitlement."
+            exit 1
+          fi
+
+      - name: Export signed IPA
+        shell: bash
         run: |
-          set -e
-          ARCHIVE="$RUNNER_TEMP/Robo-iOS.xcarchive"
-          APP=$(find "$ARCHIVE/Products/Applications" -maxdepth 1 -name "*.app" -print -quit)
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key>
+  <string>development</string>
+  <key>teamID</key>
+  <string>$IOS_TEAM_ID</string>
+  <key>signingStyle</key>
+  <string>manual</string>
+  <key>provisioningProfiles</key>
+  <dict>
+    <key>$BUNDLE_ID</key>
+    <string>$PROFILE_UUID</string>
+  </dict>
+</dict>
+</plist>
+EOF
 
-          if [ -z "$APP" ]; then
-            echo "No .app found in archive."
-            exit 1
+          xcodebuild -exportArchive             -archivePath "$RUNNER_TEMP/Robo-iOS.xcarchive"             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"             -exportPath "$RUNNER_TEMP/export"
+
+          IPA="$RUNNER_TEMP/export/Robo-iOS-build-${BUILD_NUMBER}.ipa"
+          if [ ! -f "$IPA" ]; then
+            IPA_FOUND=$(find "$RUNNER_TEMP/export" -maxdepth 1 -name "*.ipa" -print -quit)
+            if [ -z "$IPA_FOUND" ]; then
+              echo "::error::No signed IPA was exported."
+              exit 1
+            fi
+            IPA="$IPA_FOUND"
           fi
 
-          mkdir -p Payload
-          cp -R "$APP" Payload/
-          IPA="Robo-iOS-build-${BUILD_NUMBER}.ipa"
-          zip -qry "$IPA" Payload
-          rm -rf Payload
+          cp "$IPA" "Robo-iOS-build-${BUILD_NUMBER}.ipa"
+          shasum -a 256 "Robo-iOS-build-${BUILD_NUMBER}.ipa" | tee "Robo-iOS-build-${BUILD_NUMBER}.ipa.sha256"
 
-          echo "IPA=$IPA" >> "$GITHUB_ENV"
-          echo "Created $IPA"
-
-      - name: Upload IPA
+      - name: Upload signed IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Robo-iOS-build-${{ github.run_number }}
-          path: ${{ env.IPA }}
+          name: Robo-iOS-signed-build-${{ github.run_number }}
+          path: |
+            Robo-iOS-build-${{ github.run_number }}.ipa
+            Robo-iOS-build-${{ github.run_number }}.ipa.sha256
           if-no-files-found: error
