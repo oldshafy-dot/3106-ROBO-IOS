@@ -202,6 +202,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		3106V001 /* VitaLicensing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = VitaLicensing.xcconfig; sourceTree = SOURCE_ROOT; };
 		3105A010 /* airliftios.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "airliftios.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		3105A020 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		3105A021 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -437,6 +438,7 @@
 			children = (
 				3105A401 /* ThreeOneOSSix */,
 				3105A402 /* Products */,
+				3106V001 /* VitaLicensing.xcconfig */,
 			);
 			sourceTree = "<group>";
 		};
@@ -965,7 +967,9 @@
 /* Begin XCBuildConfiguration section */
 		3105A601 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 3106V001 /* VitaLicensing.xcconfig */;
 			buildSettings = {
+				INFOPLIST_KEY_LICENSE_SERVER_BASE_URL = "$(LICENSE_SERVER_BASE_URL)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CODE_SIGN_ENTITLEMENTS = "ThreeOneOSSix/ThreeOneOSSix.entitlements";
@@ -999,7 +1003,9 @@
 		};
 		3105A602 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 3106V001 /* VitaLicensing.xcconfig */;
 			buildSettings = {
+				INFOPLIST_KEY_LICENSE_SERVER_BASE_URL = "$(LICENSE_SERVER_BASE_URL)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CODE_SIGN_ENTITLEMENTS = "ThreeOneOSSix/ThreeOneOSSix.entitlements";
