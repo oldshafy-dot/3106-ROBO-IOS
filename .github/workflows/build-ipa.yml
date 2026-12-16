@@ -16,7 +16,10 @@ jobs:
 
     env:
       BUNDLE_ID: com.qingtang.3106
-      TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+      IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+      IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
 
     steps:
       - name: Checkout
@@ -32,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           for name in IOS_CERTIFICATE_BASE64 IOS_CERTIFICATE_PASSWORD IOS_PROVISIONING_PROFILE_BASE64 IOS_TEAM_ID; do
-            if [ -z "${!name:-}" ] && [ -z "${{ secrets.${name} }}" ]; then
+            if [ -z "${!name:-}" ]; then
               echo "::error::Missing required GitHub Actions secret: $name"
               exit 1
             fi
