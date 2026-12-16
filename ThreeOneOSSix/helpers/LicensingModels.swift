@@ -7,11 +7,22 @@ struct LicenseClientConfiguration {
     let tlsPins: [Data]
 
     static func load(bundle: Bundle = .main) throws -> LicenseClientConfiguration {
-        _ = bundle
-        let material = try RuntimeMaterial.reveal()
-        guard let serverBaseURL = URL(string: "https://api.shafay.site") else {
+        guard let configuredURL = bundle.object(
+            forInfoDictionaryKey: "LICENSE_SERVER_BASE_URL"
+        ) as? String,
+        !configuredURL.isEmpty,
+        let serverBaseURL = URL(string: configuredURL),
+        serverBaseURL.scheme?.lowercased() == "https",
+        serverBaseURL.host?.lowercased() == "shafaydash.app",
+        serverBaseURL.user == nil,
+        serverBaseURL.password == nil,
+        serverBaseURL.query == nil,
+        serverBaseURL.fragment == nil
+        else {
             throw LicenseClientError.unconfigured("Unavailable.")
         }
+
+        let material = try RuntimeMaterial.reveal()
         return LicenseClientConfiguration(
             serverBaseURL: serverBaseURL,
             manifestPublicKey: material.key,
