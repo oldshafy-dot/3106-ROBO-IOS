@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-ipa:
-    name: Build signed IPA #${{ github.run_number }}
+    name: Build signed IPA
     runs-on: macos-15
 
     env:
