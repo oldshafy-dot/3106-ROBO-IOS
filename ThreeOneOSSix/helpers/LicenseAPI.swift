@@ -22,7 +22,51 @@ private final class LicenseRedirectDelegate: NSObject, URLSessionTaskDelegate {
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        completionHandler(isAllowed(request.url) ? request : nil)
+        let original = task.currentRequest?.url ?? response.url
+        let location = response.value(forHTTPHeaderField: "Location")
+        NSLog(
+            "ROBO API redirect status=%ld original=%@ location=%@",
+            response.statusCode,
+            redactedURL(original),
+            redactedLocation(location)
+        )
+
+        guard response.statusCode == 307 || response.statusCode == 308 else {
+            completionHandler(nil)
+            return
+        }
+        guard let target = request.url, isAllowed(target) else {
+            completionHandler(nil)
+            return
+        }
+
+        var redirected = request
+        if let originalRequest = task.currentRequest,
+           let method = originalRequest.httpMethod,
+           method.uppercased() == "POST" {
+            redirected.httpMethod = method
+            if redirected.httpBody == nil, let body = originalRequest.httpBody {
+                redirected.httpBody = body
+            }
+            if redirected.value(forHTTPHeaderField: "Content-Type") == nil,
+               let contentType = originalRequest.value(forHTTPHeaderField: "Content-Type") {
+                redirected.setValue(contentType, forHTTPHeaderField: "Content-Type")
+            }
+        }
+        completionHandler(redirected)
+    }
+
+    private func redactedURL(_ url: URL?) -> String {
+        guard let url else { return "<nil>" }
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.query = nil
+        components?.fragment = nil
+        return components?.string ?? "<invalid-url>"
+    }
+
+    private func redactedLocation(_ value: String?) -> String {
+        guard let value, let url = URL(string: value) else { return "<none>" }
+        return redactedURL(url)
     }
 
     func urlSession(
@@ -101,7 +145,7 @@ final class AccessChannel {
 
     func loginNotice() async -> LoginNoticePayload? {
         do {
-            var request = URLRequest(url: try endpoint(path: "v1/robo/notice"))
+            var request = URLRequest(url: try endpoint(path: "notice"))
             request.httpMethod = "GET"
             request.timeoutInterval = 12
             request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -117,10 +161,7 @@ final class AccessChannel {
     func startActivation(_ request: ActivationStartRequest) async throws -> PendingActivation {
         try await send(
             method: "POST",
-            path: Self.route([
-                0x2A, 0x6A, 0x7D, 0x28, 0x23, 0x0B, 0x1F, 0x1B, 0x05, 0x17,
-                0x73, 0x7E, 0x66, 0x28, 0x4D, 0x41, 0x4D, 0x59, 0x56
-            ]),
+            path: "activation/start",
             body: request,
             bearer: nil
         )
@@ -131,10 +172,7 @@ final class AccessChannel {
     ) async throws -> ActivationStatusResponse {
         try await send(
             method: "POST",
-            path: Self.route([
-                0x2A, 0x6A, 0x7D, 0x28, 0x23, 0x0B, 0x1F, 0x1B, 0x05, 0x17,
-                0x73, 0x7E, 0x66, 0x28, 0x4D, 0x41, 0x4D, 0x5F, 0x57, 0xAA
-            ]),
+            path: "activation/status",
             body: request,
             bearer: nil
         )
@@ -147,10 +185,7 @@ final class AccessChannel {
     ) async throws -> ProofChallenge {
         try await send(
             method: "POST",
-            path: Self.route([
-                0x2A, 0x6A, 0x7D, 0x3A, 0x25, 0x0C, 0x05, 0x04, 0x0B, 0x0D,
-                0x35, 0x72, 0x60, 0x66, 0x52, 0x59, 0x49, 0x45, 0x45, 0xBC
-            ]),
+            path: "session/challenge",
             body: ChallengeRequest(
                 installationID: installationID,
                 credentialType: type
@@ -165,10 +200,7 @@ final class AccessChannel {
     ) async throws -> LicenseCredentials {
         try await send(
             method: "POST",
-            path: Self.route([
-                0x2A, 0x6A, 0x7D, 0x3A, 0x25, 0x0C, 0x05, 0x04, 0x0B, 0x0D,
-                0x35, 0x67, 0x69, 0x6B, 0x57, 0x51, 0x4D, 0x5F, 0x47
-            ]),
+            path: "session/validate",
             body: request,
             bearer: accessToken
         )
@@ -180,10 +212,7 @@ final class AccessChannel {
     ) async throws -> LicenseCredentials {
         try await send(
             method: "POST",
-            path: Self.route([
-                0x2A, 0x6A, 0x7D, 0x3A, 0x25, 0x0C, 0x05, 0x04, 0x0B, 0x0D,
-                0x35, 0x63, 0x6D, 0x61, 0x4C, 0x50, 0x5F, 0x43
-            ]),
+            path: "session/refresh",
             body: request,
             bearer: refreshToken
         )
@@ -192,10 +221,7 @@ final class AccessChannel {
     func issueLease(accessToken: String) async throws -> OperationLease {
         try await send(
             method: "POST",
-            path: Self.route([
-                0x2A, 0x6A, 0x7D, 0x3A, 0x25, 0x0C, 0x05, 0x04, 0x0B, 0x0D,
-                0x35, 0x7D, 0x6D, 0x66, 0x4D, 0x50
-            ]),
+            path: "session/lease",
             body: EmptyObject(),
             bearer: accessToken,
             signed: true
@@ -208,10 +234,7 @@ final class AccessChannel {
     ) async throws -> SignedWritePermit {
         try await send(
             method: "POST",
-            path: Self.route([
-                0x2A, 0x6A, 0x7D, 0x3A, 0x25, 0x0C, 0x05, 0x04, 0x0B, 0x0D,
-                0x35, 0x61, 0x6D, 0x75, 0x53, 0x5C, 0x58
-            ]),
+            path: "session/permit",
             body: request,
             bearer: accessToken,
             signed: true,
@@ -226,10 +249,7 @@ final class AccessChannel {
         appBuild: String
     ) async throws -> SignedManifestEnvelope? {
         var request = URLRequest(url: try endpoint(
-            path: Self.route([
-                0x2A, 0x6A, 0x7D, 0x2A, 0x2F, 0x11, 0x02, 0x08, 0x0A, 0x17,
-                0x35, 0x7D, 0x69, 0x73, 0x5B, 0x46, 0x58
-            ]),
+            path: "content/latest",
             query: [
                 URLQueryItem(name: "app_version", value: appVersion),
                 URLQueryItem(name: "app_build", value: appBuild)
