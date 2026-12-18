@@ -84,7 +84,11 @@ private final class LicenseRedirectDelegate: NSObject, URLSessionTaskDelegate {
         let policy = SecPolicyCreateSSL(true, allowedHost as CFString)
         SecTrustSetPolicies(trust, policy)
         var error: CFError?
-        guard SecTrustEvaluateWithError(trust, &error), pinned(trust) else {
+        guard SecTrustEvaluateWithError(trust, &error) else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        if !pins.isEmpty && !pinned(trust) {
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
